@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>My Stories</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,600;1,400&family=Source+Serif+4:ital,opsz,wght@0,8..60,300;0,8..60,400;1,8..60,300&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --ink: #1c1917; --ink-muted: #78716c; --ink-faint: #a8a29e;
+      --paper: #faf9f6; --rule: #e7e5e0; --accent: #c2410c;
+    }
+    html { scroll-behavior: smooth; }
+    body { background: var(--paper); color: var(--ink); font-family: 'Source Serif 4', Georgia, serif; font-size: 18px; line-height: 1.7; min-height: 100vh; }
+
+    .masthead { border-bottom: 2px solid var(--ink); padding: 0 2rem; }
+    .masthead-inner { max-width: 900px; margin: 0 auto; padding: 3.5rem 0 2rem; display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 1rem; }
+    .site-title { font-family: 'Playfair Display', Georgia, serif; font-size: clamp(2.4rem, 6vw, 4.2rem); font-weight: 600; line-height: 1.05; letter-spacing: -0.02em; }
+    .site-tagline { font-size: 1rem; font-style: italic; color: var(--ink-muted); font-weight: 300; margin-top: 0.5rem; }
+    .issue-info { text-align: right; font-size: 0.7rem; letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-muted); line-height: 1.8; }
+
+    .ornament { text-align: center; color: var(--ink-faint); font-size: 1.1rem; letter-spacing: 0.4em; padding: 1.2rem 0; border-bottom: 1px solid var(--rule); }
+
+    .container { max-width: 900px; margin: 0 auto; padding: 0 2rem; }
+    .stories-grid { padding: 3rem 0; }
+
+    .story-card { display: grid; grid-template-columns: 60px 1fr; gap: 0 2rem; padding: 2rem 0; border-bottom: 1px solid var(--rule); text-decoration: none; color: inherit; transition: opacity 0.15s; }
+    .story-card:first-child { border-top: 1px solid var(--rule); }
+    .story-card:hover { opacity: 0.7; }
+    .story-number { font-family: 'Playfair Display', Georgia, serif; font-size: 2.8rem; font-weight: 400; color: var(--rule); line-height: 1; padding-top: 0.2rem; text-align: right; }
+    .story-title { font-family: 'Playfair Display', Georgia, serif; font-size: 1.5rem; font-weight: 600; line-height: 1.2; margin-bottom: 0.5rem; }
+    .story-meta { font-size: 0.75rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-faint); margin-bottom: 0.6rem; }
+    .story-excerpt { font-size: 1rem; color: var(--ink-muted); font-style: italic; font-weight: 300; line-height: 1.6; }
+    .read-cta { display: inline-block; margin-top: 0.8rem; font-size: 0.8rem; letter-spacing: 0.1em; text-transform: uppercase; color: var(--accent); font-style: normal; }
+
+    .empty { text-align: center; padding: 5rem 0; color: var(--ink-muted); font-style: italic; line-height: 2.2; }
+
+    footer { border-top: 2px solid var(--ink); padding: 2rem; margin-top: 2rem; text-align: center; font-size: 0.8rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-faint); }
+
+    .skeleton { animation: pulse 1.4s ease infinite; }
+    .skel-line { height: 1em; background: var(--rule); border-radius: 3px; margin-bottom: 0.6rem; }
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+
+    @media (max-width: 560px) {
+      .masthead-inner { grid-template-columns: 1fr; }
+      .issue-info { text-align: left; }
+      .story-card { grid-template-columns: 40px 1fr; gap: 0 1rem; }
+      .story-number { font-size: 2rem; }
+    }
+  </style>
+</head>
+<body>
+<header class="masthead">
+  <div class="masthead-inner">
+    <div>
+      <h1 class="site-title" id="site-title">My Stories</h1>
+      <p class="site-tagline" id="site-tagline"></p>
+    </div>
+    <div class="issue-info" id="issue-info"></div>
+  </div>
+</header>
+<div class="ornament">· · ·</div>
+<main class="container">
+  <div class="stories-grid" id="stories-grid">
+    <div class="skeleton" style="padding:2rem 0">
+      <div class="skel-line" style="width:30%;height:1.8em;margin-bottom:1rem"></div>
+      <div class="skel-line" style="width:80%"></div>
+      <div class="skel-line" style="width:60%"></div>
+    </div>
+  </div>
+</main>
+<footer><span id="footer-author"></span></footer>
+
+<script>
+  function formatDate(s) {
+    if (!s) return '';
+    return new Date(s + 'T00:00:00').toLocaleDateString('en-GB', { day:'numeric', month:'long', year:'numeric' });
+  }
+  function esc(s) {
+    return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  }
+
+  async function load() {
+    try {
+      const res = await fetch('stories-index.json?v=' + Date.now());
+      if (!res.ok) throw new Error();
+      const data = await res.json();
+
+      const site = data.site || {};
+      document.title = site.title || 'My Stories';
+      document.getElementById('site-title').textContent = site.title || 'My Stories';
+      document.getElementById('site-tagline').textContent = site.tagline || '';
+      document.getElementById('footer-author').textContent = site.author ? '© ' + site.author : '';
+
+      const stories = data.stories || [];
+      const now = new Date();
+      document.getElementById('issue-info').innerHTML =
+        `${stories.length} ${stories.length === 1 ? 'story' : 'stories'}<br>${now.toLocaleDateString('en-GB',{month:'long',year:'numeric'})}`;
+
+      const grid = document.getElementById('stories-grid');
+      if (!stories.length) {
+        grid.innerHTML = '<p class="empty">No stories yet.<br>Upload a .docx file to the <code>stories/</code> folder on GitHub.</p>';
+        return;
+      }
+
+      grid.innerHTML = stories.map((s, i) => `
+        <a class="story-card" href="read.html?id=${encodeURIComponent(s.id)}">
+          <div class="story-number">${String(i+1).padStart(2,'0')}</div>
+          <div>
+            <h2 class="story-title">${esc(s.title)}</h2>
+            <div class="story-meta">${s.author ? esc(s.author) + ' &nbsp;·&nbsp; ' : ''}${formatDate(s.date)}</div>
+            ${s.excerpt ? `<p class="story-excerpt">${esc(s.excerpt)}</p>` : ''}
+            <span class="read-cta">Read →</span>
+          </div>
+        </a>`).join('');
+    } catch {
+      document.getElementById('stories-grid').innerHTML =
+        '<p class="empty">Could not load stories. Make sure <code>stories-index.json</code> exists.</p>';
+    }
+  }
+
+  load();
+</script>
+</body>
+</html>

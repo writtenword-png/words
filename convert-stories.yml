@@ -1,0 +1,141 @@
+name: Convert Stories
+
+on:
+  push:
+    paths:
+      - 'stories/*.docx'
+      - 'stories/*.doc'
+
+permissions:
+  contents: write
+
+jobs:
+  convert:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install pandoc
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y pandoc
+
+      - name: Convert all .docx files to HTML
+        run: |
+          mkdir -p converted
+
+          for docx_file in stories/*.docx stories/*.doc; do
+            [ -f "$docx_file" ] || continue
+
+            filename=$(basename "$docx_file")
+            slug="${filename%.*}"
+            # Make slug URL-safe: lowercase, spaces to hyphens, strip special chars
+            slug=$(echo "$slug" | tr '[:upper:]' '[:lower:]' | sed 's/ /-/g' | sed 's/[^a-z0-9-]//g')
+
+            echo "Converting: $docx_file → converted/$slug.html"
+
+            # Extract raw text with pandoc (plain markdown first, then we format it)
+            pandoc "$docx_file" \
+              --to=html \
+              --standalone=false \
+              --wrap=none \
+              -o "converted/${slug}.html"
+
+            echo "Done: $slug"
+          done
+
+      - name: Build story index JSON
+        run: |
+          python3 << 'PYEOF'
+          import os, json, re
+          from datetime import datetime
+
+          stories_dir = "stories"
+          converted_dir = "converted"
+          index_path = "stories-index.json"
+
+          # Load existing index to preserve metadata (title, date, excerpt) set manually
+          existing = {}
+          if os.path.exists(index_path):
+            with open(index_path) as f:
+              try:
+                data = json.load(f)
+                for s in data.get("stories", []):
+                  existing[s["id"]] = s
+              except:
+                pass
+
+          stories = []
+          for fname in sorted(os.listdir(stories_dir)):
+            if not (fname.endswith(".docx") or fname.endswith(".doc")):
+              continue
+
+            raw_slug = fname.rsplit(".", 1)[0]
+            slug = re.sub(r'[^a-z0-9-]', '', re.sub(r'\s+', '-', raw_slug.lower()))
+            html_file = os.path.join(converted_dir, f"{slug}.html")
+
+            if not os.path.exists(html_file):
+              continue
+
+            # Read converted HTML to extract title and excerpt
+            with open(html_file, encoding="utf-8") as f:
+              html = f.read()
+
+            # Try to get title from first <h1> or <h2>
+            title_match = re.search(r'<h[12][^>]*>(.*?)</h[12]>', html, re.IGNORECASE | re.DOTALL)
+            extracted_title = re.sub(r'<[^>]+>', '', title_match.group(1)).strip() if title_match else raw_slug.replace("-", " ").title()
+
+            # Get excerpt from first <p>
+            p_match = re.search(r'<p[^>]*>(.*?)</p>', html, re.IGNORECASE | re.DOTALL)
+            extracted_excerpt = ""
+            if p_match:
+              raw_p = re.sub(r'<[^>]+>', '', p_match.group(1)).strip()
+              extracted_excerpt = raw_p[:180] + ("…" if len(raw_p) > 180 else "")
+
+            # Merge: prefer existing metadata, fall back to extracted
+            prev = existing.get(slug, {})
+            story = {
+              "id": slug,
+              "title": prev.get("title") or extracted_title,
+              "author": prev.get("author", ""),
+              "date": prev.get("date") or datetime.now().strftime("%Y-%m-%d"),
+              "excerpt": prev.get("excerpt") or extracted_excerpt,
+              "file": f"converted/{slug}.html"
+            }
+            stories.append(story)
+
+          # Load site config from site-config.json if present
+          site_config = {
+            "title": "My Stories",
+            "tagline": "",
+            "author": ""
+          }
+          if os.path.exists("site-config.json"):
+            with open("site-config.json") as f:
+              try:
+                site_config = json.load(f)
+              except:
+                pass
+
+          output = {"site": site_config, "stories": stories}
+          with open(index_path, "w", encoding="utf-8") as f:
+            json.dump(output, f, ensure_ascii=False, indent=2)
+
+          print(f"Index updated: {len(stories)} stories")
+          PYEOF
+
+      - name: Commit converted files
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add converted/ stories-index.json
+          if git diff --cached --quiet; then
+            echo "No changes to commit"
+          else
+            git commit -m "Auto-convert stories [skip ci]"
+            git push
+          fi
